@@ -1,7 +1,7 @@
 """Secuencia FBI con PWM directo en GP16, relevador en GP17 y sensor en GP0.
 
-El relevador se activa con el PWM al 0 % y habilita la etapa de potencia
-durante las rampas. El PWM va de 0 % (apagado) a 100 % (maxima salida).
+El relevador se activa despues de que el PWM llegue a 100 % y se desactiva
+despues de que el PWM vuelva a 0 %.
 """
 
 import time
@@ -23,7 +23,8 @@ LIGHT_OFF_PERCENT = 0
 LIGHT_ON_PERCENT = 100
 RAMP_STEP_PERCENT = 1
 RAMP_TIME_SECONDS = 1
-RELAY_SETTLE_SECONDS = 0.05
+# El RP2040 aplica el nuevo duty al terminar el periodo PWM en curso.
+PWM_LATCH_WAIT_MS = 1000 // BLACK_LIGHT_FREQUENCY + 1
 
 WAKE_HOLD_SECONDS = 0.2
 SLEEP_HOLD_SECONDS = 0.2
@@ -65,16 +66,15 @@ def _elapsed_seconds(start_ticks):
 
 
 def fbiWakeUp():
-    """Habilita el relevador con el PWM apagado y luego sube el brillo."""
-    BlackLight.set_percent(LIGHT_OFF_PERCENT)
-    set_relay(True)
-    time.sleep(RELAY_SETTLE_SECONDS)
+    """Completa la rampa de subida antes de activar el relevador."""
     BlackLight.ramp_percent(
         RAMP_STEP_PERCENT,
         RAMP_TIME_SECONDS,
         start_percent=LIGHT_OFF_PERCENT,
         end_percent=LIGHT_ON_PERCENT,
     )
+    time.sleep_ms(PWM_LATCH_WAIT_MS)
+    set_relay(True)
 
 
 def fbiSleep():
@@ -85,6 +85,7 @@ def fbiSleep():
         start_percent=LIGHT_ON_PERCENT,
         end_percent=LIGHT_OFF_PERCENT,
     )
+    time.sleep_ms(PWM_LATCH_WAIT_MS)
     set_relay(False)
 
 

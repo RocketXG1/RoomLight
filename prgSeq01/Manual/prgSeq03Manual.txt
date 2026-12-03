@@ -61,8 +61,8 @@ Porcentaje    Duty de 16 bits    Comportamiento de GP16
 
 No se resta el porcentaje a 100 y no se invierte la senal en software.
 Para esta instalacion activa en alto, LIGHT_OFF_PERCENT = 0 deja la luz
-apagada. LIGHT_ON_PERCENT = 100 es el limite de encendido por defecto.
-Reduce LIGHT_ON_PERCENT si quieres limitar el duty al quedar encendida.
+apagada. LIGHT_ON_PERCENT = 100 fija el duty que debe alcanzar el PWM
+antes de activar el relevador.
 
 Las secuencias anteriores usan porcentajes distintos porque su electronica
 esta documentada como inversa. No se cambiaron sus valores ni los metodos de
@@ -74,20 +74,17 @@ potencia: un driver inversor requeriria otro comportamiento de la secuencia.
 ------------------------------
 Momento                 PWM GP16             Relevador GP17
 Inicio                  0 %                  0, apagado
-Espera de encendido     0 %                  1, encendido
-Rampa de encendido      0 % -> objetivo      Permanece encendido
-Espera encendido        Objetivo             Permanece encendido
-Rampa de apagado        Objetivo -> 0 %      Permanece encendido
+Rampa de encendido      0 % -> 100 %         Permanece apagado
+Fin de fbiWakeUp        100 %                 1, encendido
+Rampa de apagado        100 % -> 0 %         Permanece encendido
 Fin de fbiSleep         0 %                   0, apagado
 Interrupcion o error    Se solicita 0 %       Se solicita 0
 
-fbiWakeUp() aplica 0 %, activa el relevador y espera RELAY_SETTLE_SECONDS.
-Luego BlackLight.ramp_percent(...) sube de 0 % a LIGHT_ON_PERCENT. Esto permite
-que la carga reciba los pasos intermedios cuando el relevador habilita la
-etapa de potencia.
-
-fbiSleep() baja de LIGHT_ON_PERCENT a 0 % y despues corta el relevador.
-ramp_percent es bloqueante y regresa tras aplicar el porcentaje final.
+fbiWakeUp() sube el PWM de 0 % a 100 % y despues activa el relevador.
+fbiSleep() baja el PWM de 100 % a 0 % y despues desactiva el relevador.
+Ambas funciones esperan a que termine la rampa y a que el RP2040 aplique
+el duty final al pin antes de cambiar el relevador. Si el relevador corta
+la alimentacion de la misma carga, la rampa de encendido solo se vera en GP16.
 
 Ante una interrupcion o un error, run() ejecuta shutdown() para solicitar
 inmediatamente el apagado de ambas salidas, sin esperar una rampa adicional.
@@ -97,7 +94,8 @@ inmediatamente el apagado de ambas salidas, sin esperar una rampa adicional.
 ----------------------------------------------------
 RAMP_STEP_PERCENT = 1: variacion de un punto porcentual por paso.
 RAMP_TIME_SECONDS = 1: duracion nominal de cada rampa, aproximadamente 1 s.
-RELAY_SETTLE_SECONDS = 0.05: espera con el PWM al 0 % tras cerrar el relevador.
+PWM_LATCH_WAIT_MS: espera tras escribir el duty final. Es de 2 ms a 1 kHz
+para dejar transcurrir al menos un periodo de PWM antes de cambiar GP17.
 WAKE_HOLD_SECONDS = 0.2: activacion alta necesaria para encender.
 SLEEP_HOLD_SECONDS = 0.2: activacion alta necesaria para apagar.
 POLL_DELAY_SECONDS = 0.05: intervalo entre lecturas del sensor, 50 ms.
@@ -110,7 +108,7 @@ light_is_on comienza en False. El ciclo realiza lo siguiente:
 1. Imprime OFF mientras el estado interno esta apagado.
 2. wait_for_high_hold(0.2) espera que GP0 permanezca alto al menos 0.2 s.
    Si vuelve a bajo antes de cumplir el tiempo, reinicia la cuenta.
-3. Ejecuta fbiWakeUp: activa bRelay con PWM al 0 %, espera y sube el PWM.
+3. Ejecuta fbiWakeUp para subir el PWM al 100 % y luego activar bRelay.
 4. Marca light_is_on=True y espera que GP0 vuelva a bajo con wait_for_low().
 5. Imprime ON y espera otra activacion alta de al menos 0.2 s.
 6. Ejecuta fbiSleep: rampa completa, seguida de apagado de bRelay.
@@ -145,8 +143,8 @@ set_relay(active)
   bRelay.value(0). value se invoca como metodo; no se reemplaza su atributo.
 
 fbiWakeUp() / fbiSleep()
-  Usan la rampa existente de la biblioteca y coordinan el relevador con
-  set_relay() para mantenerlo encendido durante ambas rampas.
+  Usan la rampa existente de la biblioteca y llaman a set_relay() tras
+  alcanzar el duty final.
 
 wait_for_high_hold(hold_seconds) / wait_for_low()
   Conservan la deteccion por nivel sostenido y la espera de liberacion.
@@ -207,7 +205,5 @@ Para comprobar ademas la compilacion de la secuencia con mpy-cross:
 
   mpy-cross -o /tmp/prgSeq03.mpy prgSeq01/prgSeq03.py
 
-En la Pico, comprobar que el relevador este activo antes de que GP16 empiece
-a subir y que GP16 vuelva a 0 % antes de desactivar el relevador. Si la carga
-sigue saltando aunque GP16 entregue ciclos de trabajo intermedios, verificar
-que el driver acepte PWM activo en alto a 1 kHz en su entrada de regulacion.
+En la Pico, comprobar que GP16 llegue a 100 % antes de activar GP17 y que
+GP16 llegue a 0 % antes de desactivarlo.
