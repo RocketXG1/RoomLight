@@ -1,8 +1,7 @@
 """Secuencia FBI con PWM directo en GP16, relevador en GP17 y sensor en GP0.
 
-El relevador se activa al terminar la rampa de encendido y se desactiva al
-terminar la rampa de apagado. El PWM no esta invertido: 0 % es apagado y
-100 % es encendido para una etapa de potencia activa en alto.
+El relevador se activa con el PWM al 0 % y habilita la etapa de potencia
+durante las rampas. El PWM va de 0 % (apagado) a 100 % (maxima salida).
 """
 
 import time
@@ -24,6 +23,7 @@ LIGHT_OFF_PERCENT = 0
 LIGHT_ON_PERCENT = 100
 RAMP_STEP_PERCENT = 1
 RAMP_TIME_SECONDS = 1
+RELAY_SETTLE_SECONDS = 0.05
 
 WAKE_HOLD_SECONDS = 0.2
 SLEEP_HOLD_SECONDS = 0.2
@@ -65,18 +65,20 @@ def _elapsed_seconds(start_ticks):
 
 
 def fbiWakeUp():
-    """Sube el PWM de 0 a 100 % y despues activa el relevador."""
+    """Habilita el relevador con el PWM apagado y luego sube el brillo."""
+    BlackLight.set_percent(LIGHT_OFF_PERCENT)
+    set_relay(True)
+    time.sleep(RELAY_SETTLE_SECONDS)
     BlackLight.ramp_percent(
         RAMP_STEP_PERCENT,
         RAMP_TIME_SECONDS,
         start_percent=LIGHT_OFF_PERCENT,
         end_percent=LIGHT_ON_PERCENT,
     )
-    set_relay(True)
 
 
 def fbiSleep():
-    """Baja el PWM de 100 a 0 % y despues desactiva el relevador."""
+    """Baja el PWM hasta apagar la luz y luego desactiva el relevador."""
     BlackLight.ramp_percent(
         RAMP_STEP_PERCENT,
         RAMP_TIME_SECONDS,
