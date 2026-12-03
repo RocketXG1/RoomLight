@@ -151,21 +151,26 @@ class SequenceTests(unittest.TestCase):
             [event[1] for event in self.events_named("pwm")], [0, 32767, 65535]
         )
 
-    def test_wake_activates_relay_only_after_final_pwm(self):
+    def test_wake_activates_relay_at_zero_then_ramps_with_relay_on(self):
         self.events.clear()
         self.sequence.fbiWakeUp()
-        self.assertEqual(self.events[-2][:2], ("pwm", 65535))
-        self.assertEqual(self.events[-1], ("relay", 1, 1000))
-        self.assertEqual(self.events_named("relay"), [("relay", 1, 1000)])
-        self.assertTrue(all(event[3] == 0 for event in self.events_named("pwm")))
+        self.assertEqual(self.events[:2], [("pwm", 0, 0, 0), ("relay", 1, 0)])
+        ramp_events = self.events[2:]
+        self.assertEqual(
+            ramp_events,
+            [
+                ("pwm", percent * 65535 // 100, 50 + percent * 10, 1)
+                for percent in range(101)
+            ],
+        )
 
     def test_sleep_keeps_relay_active_until_final_pwm(self):
         self.sequence.fbiWakeUp()
         self.events.clear()
         self.sequence.fbiSleep()
         self.assertEqual(self.events[-2][:2], ("pwm", 0))
-        self.assertEqual(self.events[-1], ("relay", 0, 2000))
-        self.assertEqual(self.events_named("relay"), [("relay", 0, 2000)])
+        self.assertEqual(self.events[-1], ("relay", 0, 2050))
+        self.assertEqual(self.events_named("relay"), [("relay", 0, 2050)])
         self.assertTrue(all(event[3] == 1 for event in self.events_named("pwm")))
 
     def test_high_hold_restarts_after_short_pulse(self):
@@ -180,7 +185,7 @@ class SequenceTests(unittest.TestCase):
             self.run_quietly()
         self.assertEqual(
             [event for event in self.events_named("relay") if event[1] == 1],
-            [("relay", 1, 1200)],
+            [("relay", 1, 200)],
         )
         self.assert_outputs_off()
 
@@ -189,27 +194,38 @@ class SequenceTests(unittest.TestCase):
         self.stop_at_ms = 3000
         with self.assertRaises(KeyboardInterrupt):
             self.run_quietly()
-        self.assertIn(("relay", 1, 1200), self.events)
+        self.assertIn(("relay", 1, 200), self.events)
         self.assertIn(("relay", 0, 2700), self.events)
         self.assertEqual(
             len([event for event in self.events_named("relay") if event[1] == 1]), 1
         )
         self.assert_outputs_off()
 
-    def test_wake_failure_does_not_activate_relay(self):
+    def test_failed_pwm_reset_does_not_activate_relay(self):
+        self.fail_pwm = lambda duty: duty == 0
+        self.events.clear()
+
+        with self.assertRaisesRegex(OSError, "PWM unavailable"):
+            self.sequence.fbiWakeUp()
+
+        self.assertEqual(self.events_named("relay"), [])
+
+    def test_wake_failure_turns_outputs_off(self):
         self.sensor_level = lambda now: 1
         self.fail_pwm = lambda duty: duty == 32767
         with self.assertRaisesRegex(OSError, "PWM unavailable"):
             self.run_quietly()
-        self.assertFalse(any(event[1] == 1 for event in self.events_named("relay")))
+        self.assertIn(("relay", 1, 200), self.events)
+        self.assertIn(("relay", 0, 750), self.events)
         self.assert_outputs_off()
 
     def test_sleep_failure_also_turns_outputs_off(self):
         self.sensor_level = lambda now: int(now < 1400 or 1500 <= now < 2800)
-        self.fail_pwm = lambda duty: duty == 32767 and self.pins[17].level == 1
+        self.fail_pwm = lambda duty: duty == 32767 and self.now_ms >= 1700
         with self.assertRaisesRegex(OSError, "PWM unavailable"):
             self.run_quietly()
-        self.assertIn(("relay", 1, 1200), self.events)
+        self.assertIn(("relay", 1, 200), self.events)
+        self.assertIn(("relay", 0, 2200), self.events)
         self.assert_outputs_off()
 
     def test_shutdown_attempts_pwm_cleanup_even_if_relay_write_fails(self):
