@@ -48,48 +48,34 @@ Funcion: set_percent(percent)
 --->  Define el metodo para fijar el porcentaje.
 - Linea: percent = max(0, min(100, int(percent)))
 --->  Convierte a entero y limita el valor entre 0 y 100.
-- Linea: self._percent = percent
---->  Guarda el porcentaje actual.
-- Linea: duty = int((percent / 100) * 65535)
+- Linea: duty = percent * 65535 // 100
 --->  Convierte el porcentaje a duty de 16 bits.
 - Linea: self._pwm.duty_u16(duty)
 --->  Aplica el duty al PWM.
+- Linea: self._percent = percent
+--->  Guarda el porcentaje aplicado.
 
 Funcion: ramp_percent(step_percent, total_time_s, start_percent=0, end_percent=100)
 - Linea: def ramp_percent(self, step_percent, total_time_s, start_percent=0, end_percent=100):
 --->  Define el metodo para generar la rampa de PWM.
-- Linea: step_percent = abs(int(step_percent))
---->  Asegura que el paso sea entero y positivo.
-- Linea: if step_percent < 1: step_percent = 1
---->  Evita pasos menores a 1%.
+- Linea: step_percent = max(1, abs(int(step_percent)))
+--->  Asegura que el paso sea entero y de al menos 1 %.
 - Linea: start_percent = max(0, min(100, int(start_percent)))
 --->  Limita el porcentaje inicial entre 0 y 100.
 - Linea: end_percent = max(0, min(100, int(end_percent)))
 --->  Limita el porcentaje final entre 0 y 100.
-- Linea: if start_percent == end_percent: ...
---->  Si inicio y fin son iguales, aplica directamente el valor final.
+- Lineas: self.set_percent(start_percent) y distance = abs(end_percent - start_percent)
+--->  Aplica el inicio y termina si ya coincide con el objetivo.
 - Linea: direction = 1 if end_percent > start_percent else -1
 --->  Define la direccion de la rampa (sube o baja).
-- Linea: step_percent *= direction
---->  Aplica el signo al paso.
-- Linea: steps = int((end_percent - start_percent) / step_percent)
---->  Calcula la cantidad de pasos necesarios.
-- Linea: if steps == 0: ...
---->  Si no hay pasos, aplica el valor final y termina.
-- Linea: delay_s = total_time_s / abs(steps)
---->  Calcula el retardo entre pasos para cumplir el tiempo total.
-- Linea: current = start_percent
---->  Inicializa el porcentaje actual.
-- Linea: for _ in range(abs(steps)):
---->  Itera por cada paso de la rampa.
-- Linea: self.set_percent(current)
---->  Aplica el porcentaje actual.
-- Linea: time.sleep(delay_s)
---->  Espera el tiempo calculado entre pasos.
-- Linea: current += step_percent
---->  Actualiza el porcentaje para el siguiente paso.
-- Linea: self.set_percent(end_percent)
---->  Asegura que el valor final se aplique al terminar.
+- Linea: progress = min(offset, distance)
+--->  Limita el avance al objetivo en el ultimo paso.
+- Linea: step_ms = duration_ms * progress // distance
+--->  Calcula el instante del paso en proporcion al avance.
+- Linea: time.sleep_ms(step_ms - previous_ms)
+--->  Espera el intervalo antes de aplicar el siguiente valor.
+- Linea: self.set_percent(start_percent + direction * progress)
+--->  Aplica el paso de subida o bajada hasta llegar al objetivo.
 
 Funcion: deinit()
 - Linea: def deinit(self):

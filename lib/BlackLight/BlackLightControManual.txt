@@ -46,7 +46,7 @@ Comportamiento importante:
 C) `ramp_percent(self, step_percent, total_time_s, start_percent=0, end_percent=100)`
 - Realiza una transición gradual de brillo entre `start_percent` y `end_percent`.
 - Usa incrementos/decrementos de `step_percent`.
-- Distribuye el tiempo total (`total_time_s`) entre todos los pasos.
+- Distribuye el tiempo total (`total_time_s`) en milisegundos según el avance.
 
 Parámetros:
 - `step_percent`: tamaño del salto por paso (en porcentaje).
@@ -91,13 +91,11 @@ Ejemplos:
 D) Lógica de rampa
 1. Valida y normaliza parámetros.
 2. Determina si rampa sube o baja.
-3. Calcula número de pasos: `(end - start) / step`.
-4. Divide tiempo total entre pasos para obtener retardo por paso.
-5. Repite:
-   - aplica porcentaje actual,
-   - espera `delay_s`,
-   - avanza al siguiente porcentaje.
-6. Ajusta finalmente el porcentaje exacto final.
+3. Aplica el porcentaje inicial y convierte la duración a milisegundos.
+4. Para cada paso, calcula su instante en proporción a la distancia recorrida.
+5. Espera con `time.sleep_ms()` y aplica el siguiente valor con un límite en
+   el porcentaje final. Si queda un tramo menor al paso, ocupa la parte
+   proporcional del tiempo.
 
 
 4) Ejemplo completo de uso (recomendado)

@@ -51,7 +51,7 @@ sus respectivas etapas de control; los GPIO no alimentan directamente cargas.
 BlackLightControl.set_percent(percent) limita el porcentaje al rango 0..100
 y calcula:
 
-  duty = int((percent / 100) * 65535)
+  duty = percent * 65535 // 100
   self._pwm.duty_u16(duty)
 
 Porcentaje    Duty de 16 bits    Comportamiento de GP16
@@ -93,7 +93,8 @@ inmediatamente el apagado de ambas salidas, sin esperar una rampa adicional.
 5. Configuracion temporal y funcionamiento del sensor
 ----------------------------------------------------
 RAMP_STEP_PERCENT = 1: variacion de un punto porcentual por paso.
-RAMP_TIME_SECONDS = 1: duracion nominal de cada rampa, aproximadamente 1 s.
+RAMP_TIME_SECONDS = 1: duracion nominal de cada rampa. Con el paso de 1 %,
+el controlador espera 10 ms entre escrituras consecutivas.
 PWM_LATCH_WAIT_MS: espera tras escribir el duty final. Es de 2 ms a 1 kHz
 para dejar transcurrir al menos un periodo de PWM antes de cambiar GP17.
 WAKE_HOLD_SECONDS = 0.2: activacion alta necesaria para encender.
@@ -207,3 +208,14 @@ Para comprobar ademas la compilacion de la secuencia con mpy-cross:
 
 En la Pico, comprobar que GP16 llegue a 100 % antes de activar GP17 y que
 GP16 llegue a 0 % antes de desactivarlo.
+
+Para diagnosticar un salto de brillo, medir GP16 respecto a GND con un
+osciloscopio o analizador logico. Durante la subida, alrededor de 250, 500 y
+750 ms desde el inicio de la rampa, los pulsos altos deben medir cerca de
+250, 500 y 750 microsegundos respectivamente. Medir GP17 en otra entrada para
+ubicar el momento en que se activa el relevador.
+
+Si GP16 muestra esos valores y la lampara se enciende de golpe al activar
+GP17, comprobar si el relevador corta la alimentacion del driver durante la
+subida. Para ver la rampa en la lampara con este orden, la etapa de potencia
+debe poder responder a GP16 mientras GP17 esta apagado.
