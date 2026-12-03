@@ -6,12 +6,9 @@ MANUAL DE prgSeq03.py
 prgSeq01/prgSeq03.py alterna entre encendido y apagado mediante un sensor
 digital. Controla una luz negra por PWM directo y un relevador digital.
 
-La secuencia usa la clase BlackLightControl definida en:
-  lib/BlackLight/BlackLightControl.py
-
-El nombre real del archivo y de la clase es BlackLightControl. Los metodos
-de esta biblioteca no se modificaron: la secuencia utiliza su conversion
-directa de porcentaje a duty y sus rampas bloqueantes existentes.
+La secuencia usa la clase PwmControl de lib/BlackLight/PwmControl.py.
+La clase inicializa el PWM en 0 % y ofrece rampas bloqueantes de subida
+y bajada con una pausa fija entre cambios de duty.
 
 Esta secuencia requiere MicroPython en una Raspberry Pi Pico/RP2040 y una
 etapa de potencia de luz negra y un relevador con control activo en alto.
@@ -20,7 +17,7 @@ etapa de potencia de luz negra y un relevador con control activo en alto.
 2. Asignacion de pines
 ---------------------
 Funcion             Constante          Instancia     GPIO   Pin fisico Pico
-PWM de luz negra    BLACK_LIGHT_PIN    BlackLight    GP16   21
+PWM de luz negra    BLACK_LIGHT_PIN    light_pwm     GP16   21
 Salida de relevador RELAY_PIN          bRelay        GP17   22
 Entrada de sensor   SWITCH_PIN         bSensor       GP0    1
 LED integrado       STATUS_LED_PIN     status_led    GP25   LED de la placa
@@ -48,7 +45,7 @@ sus respectivas etapas de control; los GPIO no alimentan directamente cargas.
 
 3. PWM directo y diferencia con las secuencias anteriores
 --------------------------------------------------------
-BlackLightControl.set_percent(percent) limita el porcentaje al rango 0..100
+PwmControl.set_percent(percent) limita el porcentaje al rango 0..100
 y calcula:
 
   duty = percent * 65535 // 100
@@ -93,8 +90,8 @@ inmediatamente el apagado de ambas salidas, sin esperar una rampa adicional.
 5. Configuracion temporal y funcionamiento del sensor
 ----------------------------------------------------
 RAMP_STEP_PERCENT = 1: variacion de un punto porcentual por paso.
-RAMP_TIME_SECONDS = 1: duracion nominal de cada rampa. Con el paso de 1 %,
-el controlador espera 10 ms entre escrituras consecutivas.
+RAMP_STEP_INTERVAL_MS = 10: pausa en milisegundos antes de cada paso.
+Con esos valores, una rampa completa tarda aproximadamente un segundo.
 PWM_LATCH_WAIT_MS: espera tras escribir el duty final. Es de 2 ms a 1 kHz
 para dejar transcurrir al menos un periodo de PWM antes de cambiar GP17.
 WAKE_HOLD_SECONDS = 0.2: activacion alta necesaria para encender.
@@ -123,9 +120,8 @@ por tiempo: una activacion enciende y la siguiente apaga.
 _ticks_ms() usa time.ticks_ms(). _elapsed_seconds() usa time.ticks_diff()
 para calcular tiempo transcurrido respetando el desbordamiento del contador.
 
-Las esperas y las rampas son bloqueantes. Durante una rampa no se procesa
-otra deteccion ni se invierte la transicion; se conserva el funcionamiento
-de esta secuencia, sin introducir interrupciones ni cambiar la biblioteca.
+Las esperas y las rampas son bloqueantes. El ciclo procesa la siguiente
+deteccion del sensor despues de completar la transicion.
 
 
 6. Funciones e instancias
@@ -136,16 +132,21 @@ bSensor = Pin(SWITCH_PIN, Pin.IN)
 bRelay = Pin(RELAY_PIN, Pin.OUT, value=0)
   Salida GP17 inicializada explicitamente apagada desde su creacion.
 
-BlackLight = BlackLightControl(BLACK_LIGHT_PIN, BLACK_LIGHT_FREQUENCY)
+light_pwm = PwmControl(BLACK_LIGHT_PIN, BLACK_LIGHT_FREQUENCY)
   Instancia PWM GP16 a 1000 Hz. Su constructor ya aplica 0 %.
+
+  ramp_up(target_percent, step_percent, step_interval_ms) sube desde el
+  porcentaje actual. ramp_down(...) baja desde ese mismo punto de partida.
+  Ambas limitan el ultimo paso al objetivo y esperan el intervalo completo
+  antes de cada cambio. get_percent() devuelve el ultimo valor aplicado.
 
 set_relay(active)
   Funcion auxiliar nueva: True escribe bRelay.value(1), False escribe
   bRelay.value(0). value se invoca como metodo; no se reemplaza su atributo.
 
 fbiWakeUp() / fbiSleep()
-  Usan la rampa existente de la biblioteca y llaman a set_relay() tras
-  alcanzar el duty final.
+  Usan ramp_up() y ramp_down(), respectivamente, y llaman a set_relay()
+  tras alcanzar el duty final.
 
 wait_for_high_hold(hold_seconds) / wait_for_low()
   Conservan la deteccion por nivel sostenido y la espera de liberacion.
@@ -155,7 +156,7 @@ main()
 
 shutdown()
   Funcion auxiliar nueva: solicita primero relevador apagado, despues PWM
-  al 0 %, y finalmente libera el PWM con BlackLight.deinit(). Los bloques
+  al 0 %, y finalmente libera el PWM con light_pwm.deinit(). Los bloques
   finally aseguran que se intenten las tres operaciones aunque una falle.
   La desinicializacion por si sola no sustituye la solicitud explicita de 0 %.
 
@@ -164,13 +165,9 @@ run()
   KeyboardInterrupt o una excepcion, llama a shutdown(), detiene la maquina
   de estado y apaga el LED.
 
-No se agregaron metodos a BlackLightControl porque set_percent(),
-ramp_percent() y deinit() ya cubren este caso sin alterar otras secuencias.
-
-
 7. Ejecucion en la placa
 ------------------------
-Conservar en la placa la ruta lib/BlackLight/BlackLightControl.py.
+Copiar PwmControl.py a lib/BlackLight/PwmControl.py en la placa.
 Para arrancar automaticamente, desplegar esta secuencia como main.py en la
 raiz de la placa, conservando las bibliotecas. No confundirla con el archivo
 prgSeq01/main.py del repositorio, que contiene una secuencia diferente.
@@ -205,6 +202,7 @@ El archivo de pruebas es tests/test_prgseq03.py. No se despliega en la Pico.
 Para comprobar ademas la compilacion de la secuencia con mpy-cross:
 
   mpy-cross -o /tmp/prgSeq03.mpy prgSeq01/prgSeq03.py
+  mpy-cross -o /tmp/PwmControl.mpy lib/BlackLight/PwmControl.py
 
 En la Pico, comprobar que GP16 llegue a 100 % antes de activar GP17 y que
 GP16 llegue a 0 % antes de desactivarlo.

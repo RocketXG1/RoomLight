@@ -7,7 +7,7 @@ despues de que el PWM vuelva a 0 %.
 import time
 import rp2
 from machine import Pin
-from lib.BlackLight.BlackLightControl import BlackLightControl
+from lib.BlackLight.PwmControl import PwmControl
 
 
 BLACK_LIGHT_PIN = 16
@@ -22,7 +22,7 @@ STATUS_LED_INTERVAL_MS = 500
 LIGHT_OFF_PERCENT = 0
 LIGHT_ON_PERCENT = 100
 RAMP_STEP_PERCENT = 1
-RAMP_TIME_SECONDS = 1
+RAMP_STEP_INTERVAL_MS = 10
 # El RP2040 aplica el nuevo duty al terminar el periodo PWM en curso.
 PWM_LATCH_WAIT_MS = 1000 // BLACK_LIGHT_FREQUENCY + 1
 
@@ -32,7 +32,7 @@ POLL_DELAY_SECONDS = 0.05
 
 bSensor = Pin(SWITCH_PIN, Pin.IN)
 bRelay = Pin(RELAY_PIN, Pin.OUT, value=0)
-BlackLight = BlackLightControl(BLACK_LIGHT_PIN, BLACK_LIGHT_FREQUENCY)
+light_pwm = PwmControl(BLACK_LIGHT_PIN, BLACK_LIGHT_FREQUENCY)
 
 
 @rp2.asm_pio(set_init=rp2.PIO.OUT_LOW)
@@ -67,11 +67,10 @@ def _elapsed_seconds(start_ticks):
 
 def fbiWakeUp():
     """Completa la rampa de subida antes de activar el relevador."""
-    BlackLight.ramp_percent(
-        RAMP_STEP_PERCENT,
-        RAMP_TIME_SECONDS,
-        start_percent=LIGHT_OFF_PERCENT,
-        end_percent=LIGHT_ON_PERCENT,
+    light_pwm.ramp_up(
+        LIGHT_ON_PERCENT,
+        step_percent=RAMP_STEP_PERCENT,
+        step_interval_ms=RAMP_STEP_INTERVAL_MS,
     )
     time.sleep_ms(PWM_LATCH_WAIT_MS)
     set_relay(True)
@@ -79,11 +78,10 @@ def fbiWakeUp():
 
 def fbiSleep():
     """Baja el PWM hasta apagar la luz y luego desactiva el relevador."""
-    BlackLight.ramp_percent(
-        RAMP_STEP_PERCENT,
-        RAMP_TIME_SECONDS,
-        start_percent=LIGHT_ON_PERCENT,
-        end_percent=LIGHT_OFF_PERCENT,
+    light_pwm.ramp_down(
+        LIGHT_OFF_PERCENT,
+        step_percent=RAMP_STEP_PERCENT,
+        step_interval_ms=RAMP_STEP_INTERVAL_MS,
     )
     time.sleep_ms(PWM_LATCH_WAIT_MS)
     set_relay(False)
@@ -115,7 +113,7 @@ def main():
     """Alterna encendido/apagado con activaciones del sensor en GP0."""
     light_is_on = False
     set_relay(False)
-    BlackLight.set_percent(LIGHT_OFF_PERCENT)
+    light_pwm.set_percent(LIGHT_OFF_PERCENT)
 
     while True:
         if light_is_on:
@@ -138,9 +136,9 @@ def shutdown():
         set_relay(False)
     finally:
         try:
-            BlackLight.set_percent(LIGHT_OFF_PERCENT)
+            light_pwm.set_percent(LIGHT_OFF_PERCENT)
         finally:
-            BlackLight.deinit()
+            light_pwm.deinit()
 
 
 def run():
