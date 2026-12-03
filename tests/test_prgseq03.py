@@ -152,6 +152,30 @@ class SequenceTests(unittest.TestCase):
             [event[1] for event in self.events_named("pwm")], [0, 32767, 65535]
         )
 
+    def test_controller_distributes_partial_steps_over_ramp_duration(self):
+        for start, end, levels in (
+            (0, 100, (0, 30, 60, 90, 100)),
+            (100, 0, (100, 70, 40, 10, 0)),
+        ):
+            with self.subTest(start=start, end=end):
+                self.events.clear()
+                self.now_ms = 0
+                self.sequence.BlackLight.ramp_percent(30, 1, start, end)
+                self.assertEqual(
+                    self.events_named("pwm"),
+                    [
+                        ("pwm", level * 65535 // 100, ms, 0)
+                        for level, ms in zip(levels, (0, 300, 600, 900, 1000))
+                    ],
+                )
+
+    def test_controller_applies_start_and_waits_when_step_exceeds_range(self):
+        self.events.clear()
+        self.sequence.BlackLight.ramp_percent(25, 0.5, 20, 30)
+        self.assertEqual(
+            self.events_named("pwm"), [("pwm", 13107, 0, 0), ("pwm", 19660, 500, 0)]
+        )
+
     def test_wake_ramps_to_full_pwm_before_activating_relay(self):
         self.events.clear()
         self.sequence.fbiWakeUp()
