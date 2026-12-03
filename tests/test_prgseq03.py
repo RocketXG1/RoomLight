@@ -53,10 +53,14 @@ class SequenceTests(unittest.TestCase):
                 owner.events.append(("relay", value, owner.now_ms))
 
         class PWM:
-            def __init__(self, pin):
+            def __init__(self, pin, *, freq=None, duty_u16=None):
                 self.pin = pin
                 self.duty = None
                 self.released = False
+                if freq is not None:
+                    self.freq(freq)
+                if duty_u16 is not None:
+                    self.duty_u16(duty_u16)
 
             def freq(self, frequency):
                 self.frequency = frequency
@@ -93,14 +97,17 @@ class SequenceTests(unittest.TestCase):
         clock.ticks_diff = lambda now, start: now - start
 
         with patch.dict(sys.modules, {"machine": machine, "rp2": rp2, "time": clock}):
+            self.legacy_controller = load_module(
+                "_roomlight_legacy_controller_test", ROOT / "lib/BlackLight/BlackLightControl.py"
+            ).BlackLightControl
             controller = load_module(
-                "_roomlight_controller_test", ROOT / "lib/BlackLight/BlackLightControl.py"
+                "_roomlight_controller_test", ROOT / "lib/BlackLight/PwmControl.py"
             )
-            with patch.dict(sys.modules, {"lib.BlackLight.BlackLightControl": controller}):
+            with patch.dict(sys.modules, {"lib.BlackLight.PwmControl": controller}):
                 self.sequence = load_module(
                     "_roomlight_sequence_test", ROOT / "prgSeq01/prgSeq03.py"
                 )
-        self.pwm = self.sequence.BlackLight._pwm
+        self.pwm = self.sequence.light_pwm._pwm
 
     def events_named(self, name):
         return [event for event in self.events if event[0] == name]
@@ -124,6 +131,7 @@ class SequenceTests(unittest.TestCase):
         self.assertEqual(self.pwm.frequency, 1000)
         self.assertEqual(self.pins[17].level, 0)
         self.assertEqual(self.pwm.duty, 0)
+        self.assertEqual(self.events_named("pwm"), [("pwm", 0, 0, 0)])
         self.assertFalse(self.pwm.released)
 
     def test_run_starts_status_led_before_main_and_turns_it_off_on_exit(self):
@@ -147,12 +155,30 @@ class SequenceTests(unittest.TestCase):
     def test_controller_pwm_is_not_inverted(self):
         self.events.clear()
         for percent in (0, 50, 100):
-            self.sequence.BlackLight.set_percent(percent)
+            self.sequence.light_pwm.set_percent(percent)
         self.assertEqual(
             [event[1] for event in self.events_named("pwm")], [0, 32767, 65535]
         )
 
-    def test_controller_distributes_partial_steps_over_ramp_duration(self):
+    def test_controller_ramps_from_current_percent_at_configured_intervals(self):
+        controller = self.sequence.light_pwm
+        controller.set_percent(20)
+        self.events.clear()
+
+        controller.ramp_up(85, step_percent=30, step_interval_ms=7)
+        controller.ramp_down(15, step_percent=30, step_interval_ms=11)
+
+        self.assertEqual(
+            self.events_named("pwm"),
+            [
+                ("pwm", percent * 65535 // 100, ms, 0)
+                for percent, ms in ((50, 7), (80, 14), (85, 21), (55, 32), (25, 43), (15, 54))
+            ],
+        )
+        self.assertEqual(controller.get_percent(), 15)
+
+    def test_legacy_controller_distributes_partial_steps_over_ramp_duration(self):
+        controller = self.legacy_controller(28)
         for start, end, levels in (
             (0, 100, (0, 30, 60, 90, 100)),
             (100, 0, (100, 70, 40, 10, 0)),
@@ -160,7 +186,7 @@ class SequenceTests(unittest.TestCase):
             with self.subTest(start=start, end=end):
                 self.events.clear()
                 self.now_ms = 0
-                self.sequence.BlackLight.ramp_percent(30, 1, start, end)
+                controller.ramp_percent(30, 1, start, end)
                 self.assertEqual(
                     self.events_named("pwm"),
                     [
@@ -169,9 +195,10 @@ class SequenceTests(unittest.TestCase):
                     ],
                 )
 
-    def test_controller_applies_start_and_waits_when_step_exceeds_range(self):
+    def test_legacy_controller_applies_start_and_waits_when_step_exceeds_range(self):
+        controller = self.legacy_controller(28)
         self.events.clear()
-        self.sequence.BlackLight.ramp_percent(25, 0.5, 20, 30)
+        controller.ramp_percent(25, 0.5, 20, 30)
         self.assertEqual(
             self.events_named("pwm"), [("pwm", 13107, 0, 0), ("pwm", 19660, 500, 0)]
         )
@@ -183,7 +210,7 @@ class SequenceTests(unittest.TestCase):
             self.events[:-1],
             [
                 ("pwm", percent * 65535 // 100, percent * 10, 0)
-                for percent in range(101)
+                for percent in range(1, 101)
             ],
         )
         self.assertEqual(self.events[-1], ("relay", 1, 1002))
@@ -196,7 +223,7 @@ class SequenceTests(unittest.TestCase):
             self.events[:-1],
             [
                 ("pwm", percent * 65535 // 100, 1002 + (100 - percent) * 10, 1)
-                for percent in range(100, -1, -1)
+                for percent in range(99, -1, -1)
             ],
         )
         self.assertEqual(self.events[-1], ("relay", 0, 2004))
